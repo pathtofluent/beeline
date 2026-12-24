@@ -62,7 +62,10 @@ Tags
 28. Album: the show's name and season, `Show Name S01`. With no season number, the show's name alone.
 29. Track number: the episode number. Disc number: the season number.
 30. Genre: `Beeline`, so one smart playlist can gather everything Beeline made.
+30a. Grouping: the language's name in English, `Spanish` or `French`, so a smart playlist can be kept to one language.
 31. The show's name can be corrected on the page before condensing, once for the whole folder.
+31a. Each file carries a cover picture. If the video folder holds `cover.jpg` or `cover.png`, that is used for every episode; otherwise it is a frame from the episode, one fifth of the way through, cropped square.
+31b. If the picture cannot be made, the file is written without one and the row says so.
 
 Apple Music
 32. With **Add to Apple Music** ticked, a copy of each finished file is put in Music's "Automatically Add to Music" folder. Music moves it into the library by itself.
@@ -94,12 +97,13 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 | 11 | Line `<i>- ¿Qué?</i>` | Kept. |
 | 12 | Line `<i></i>` | Ignored. |
 | 13 | Subtitles with only `[música]` lines | No file. Row says "no speech found in the subtitles". |
-| 14 | `La casa de papel_S01E02_Imprudencias letales.mp4` in folder `004. La casa de papel` | File `La casa de papel_S01E02_Imprudencias letales.m4a`; title `S01E02 Imprudencias letales`; artist `La casa de papel`; album `La casa de papel S01`; track 2; disc 1; genre `Beeline`. |
+| 14 | `La casa de papel_S01E02_Imprudencias letales.mp4` in folder `004. La casa de papel` | File `La casa de papel_S01E02_Imprudencias letales.m4a`; title `S01E02 Imprudencias letales`; artist `La casa de papel`; album `La casa de papel S01`; track 2; disc 1; genre `Beeline`; grouping `Spanish`. |
 | 15 | `holiday video.mp4` in folder `012. Entrevías` | Title `holiday video`; artist and album `Entrevías`; no track or disc number. |
 | 16 | A folder of 10 episodes, 3 in `beeline_done.json` | 7 ticked, 3 unticked and marked "done" with their dates. |
 | 17 | Episode with `Show_S01E03.srt` only, language Spanish | Used, and the row says "language not marked in file name". |
 | 18 | Episode with a French audio track and a Spanish one, language Spanish | The Spanish track is used. |
 | 19 | Shift of -400 ms, line at 10.0-12.0 s | Span 9.1-12.1. |
+| 20 | A video folder holding `cover.jpg` | Every episode's file carries that picture, not a frame. |
 
 ## 5. Not doing
 
@@ -107,13 +111,13 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 - Video. The output is audio only.
 - Downloading videos or subtitles.
 - Fixing subtitles that drift out of time through an episode. The shift moves all of them by one amount.
-- Reading or changing the Music library, making playlists, or syncing the phone. Beeline's part ends when the file is in Music's folder.
+- Reading or changing the Music library, making playlists, or syncing the phone. Beeline's part ends when the file is in Music's folder. The README says how to make the smart playlist once by hand and how the library reaches the phone.
 - Writing to Logbook. Counting condensed listening as passive immersion is a later question.
 - Changing playback speed.
 
 ## 6. Inputs and outputs
 
-- **Reads:** the video and subtitle files chosen; `beeline_done.json` in the video folder; its settings file.
+- **Reads:** the video and subtitle files chosen; `cover.jpg` or `cover.png` in the video folder; `beeline_done.json` in the video folder; its settings file.
 - **Writes:** `.m4a` files in the output folder; copies in Music's "Automatically Add to Music" folder when ticked; `beeline_done.json` in the video folder; its settings file.
 - **Settings file:** `~/.pathtofluent/beeline-settings.json`, outside the repository.
 - **Settings I can change:** language; padding (500 ms); smallest gap (300 ms); shift (0 ms); skip sung lines (on); bitrate (128 kbps); output folder; the path of Music's "Automatically Add to Music" folder (found by itself under `~/Music`, and changeable); Add to Apple Music (on).
@@ -135,6 +139,10 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 | Files reach Music through its "Automatically Add to Music" folder | No scripting of the Music app, and Beeline never touches the library. |
 | Music moves what is put in that folder, so Beeline sends a copy and keeps its own record | The output folder stays whole, and "done" does not depend on Music. |
 | Genre `Beeline` | One smart playlist finds every file, whatever the show. |
+| The language goes in the Grouping tag | Two languages share the genre; a playlist per language needs something to tell them apart. |
+| Playlists are smart playlists made once in Music, not by Beeline | A smart playlist fills itself from the tags and syncs to the phone; Beeline stays out of the library. |
+| Cover art is a frame from the episode unless the folder holds a cover file | Asked for by the owner, 2026-12-24. A frame costs nothing; a cover file looks better where one exists. |
+| Seasons sit together in the show's folder, so sub-folders are not read | Confirmed by the owner, 2026-12-24. |
 | A smallest gap of 300 ms on top of the padding | Without it, lines a fraction apart are cut with an audible hiccup. |
 | Sung lines skipped by default | Theme songs repeat every episode and are not conversation. |
 | The folder chosen is read, not its sub-folders | The same rule as Trailblazer; no surprises from stray folders. |
@@ -142,23 +150,24 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 
 ## 9. Open questions
 
-- [ ] Me: does my Music library reach the phone by Sync Library or by cable? It changes only the README's last step.
-- [ ] Me: do any shows keep their seasons in sub-folders? If so, rule 1 needs a second look.
-- [ ] Me: do I want cover art on the files, a frame taken from the episode?
+- [ ] Me: is Sync Library on in Music? It needs an Apple Music or iTunes Match subscription. With it, files reach the phone by themselves; without it, they go by Finder sync. It changes only the README's last step.
+- [x] Me: do any shows keep their seasons in sub-folders? No. Rule 1 stands.
+- [x] Me: do I want cover art? Yes. Rules 31a and 31b.
 - [ ] Claude: whether one ffmpeg pass can cut several hundred spans quickly on a long episode, or whether it must be done in batches. To be settled in stage 2.
 
 ## 10. Build stages
 
 - [ ] **Stage 1:** the logic with tests and no page: reading subtitles, choosing which lines count, making and merging spans, names and tags from file names. Examples 1 to 15 and 19 as tests.
-- [ ] **Stage 2:** one episode from the page: pick a video, condense, tagged file written, Add to Apple Music. The first thing to try on a real episode.
+- [ ] **Stage 2:** one episode from the page: pick a video, condense, tagged file with its cover picture written, Add to Apple Music. The first thing to try on a real episode.
 - [ ] **Stage 3:** whole folder: the list, pairing, the record, progress, failures listed at the end. Examples 16 to 18.
-- [ ] **Later:** cover art; telling Logbook the minutes; sub-folders.
+- [ ] **Later:** telling Logbook the minutes.
 
 ## 11. How to check it works
 
 - `python3 tests/test_spans.py` and the other files in `tests/` pass.
 - Condense one episode I know well. The file should be clearly shorter, start on the first spoken line, and have no clipped words or hiccups between lines.
-- In Music, the file sits under the show's name with the right episode number and the genre `Beeline`.
+- In Music, the file sits under the show's name with the right episode number, a cover picture, the genre `Beeline` and the language as its grouping.
+- A smart playlist with the rules "Genre is Beeline" and "Grouping is Spanish" lists it without being touched.
 - Run the same folder twice. The second time, everything is unticked and marked "done".
 - Nothing is tested yet. This file is the spec only.
 
@@ -174,4 +183,5 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 
 ## 13. Log
 
+- 2026-12-24: The owner answered the open questions: no sub-folders, cover art wanted, sync by itself preferred. Added the Grouping tag for the language (30a) and cover art (31a, 31b). Next: stage 1.
 - 2026-12-24: Spec written after reading the README of Condenser by Ercan Serteli, whose idea this is. Nothing built. Next: the owner's agreement, then stage 1.
