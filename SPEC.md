@@ -1,6 +1,6 @@
 ---
 project: Beeline
-status: specced
+status: building
 owner: PathToFluent
 type: Local browser app (Python)
 created: 2026-12-24
@@ -26,6 +26,7 @@ An episode I have already watched is good listening practice, but half of it is 
 Finding episodes and subtitles
 1. Whole-folder mode reads the folder chosen and nothing beneath it.
 2. Any video or audio file ffmpeg can read counts as an episode: `.mp4`, `.mkv`, `.avi`, `.mov`, `.webm`, `.m4v`, `.mp3`, `.m4a`.
+2a. A file whose name starts with a dot is never read. A Mac leaves `._` companions beside files on an external drive, and they are not subtitles.
 3. A season and episode number are read from the file name, first match wins: `S01E03` / `s1e3`, then `1x03`, then `E03` / `Ep 3` / `Episode 3`. Case does not matter.
 4. A subtitle file belongs to a video if its name starts with the video's name, or failing that, if it carries the same season and episode number. `.srt`, `.vtt` and `.ass` are read.
 5. A subtitle file counts as the chosen language if its name carries the code or name (`.es.`, `.spa.`, `Spanish`, `español`). A file whose name carries no language is used when the episode has no file marked with it, and the row says so.
@@ -146,6 +147,13 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 | A smallest gap of 300 ms on top of the padding | Without it, lines a fraction apart are cut with an audible hiccup. |
 | Sung lines skipped by default | Theme songs repeat every episode and are not conversation. |
 | The folder chosen is read, not its sub-folders | The same rule as Trailblazer; no surprises from stray folders. |
+| A line counts as speech only if a letter or a digit is left once brackets, a leading dash and a leading speaker's name are removed | One test covers rules 9, 10, 11 and 13, and punctuation alone (`...`) is not speech. |
+| `{\an8}` and the like are formatting; any other braces are a bracketed part | Position marks start with a backslash; sound effects do not. |
+| In a file name, an underscore followed by a space is read as a colon: `Criminal_ France` is tagged `Criminal: France` | A colon cannot be in a file name and this is how one is usually saved. Rule 31 corrects it if wrong. |
+| A name with no spaces has its dots and underscores read as spaces | `La.casa.de.papel` is a show, not a word. |
+| An episode with a number but no season is titled `E07 Title` | Rule 26 gives `S01E02 Title`; this is the same without a season to show. |
+| A gap exactly as long as the smallest gap is cut, not merged | Rule 17 says "less than". |
+| `python3 beeline.py --check <subtitle file>` reads a subtitle file and says what would be kept, cutting nothing | Stage 1 has no page; this gives something to try, and stays useful for seeing why an episode came out short. |
 | AGPL-3.0 or later, public repository | The owner's choice, 2026-12-24, as for the other tools. |
 
 ## 9. Open questions
@@ -157,7 +165,7 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 
 ## 10. Build stages
 
-- [ ] **Stage 1:** the logic with tests and no page: reading subtitles, choosing which lines count, making and merging spans, names and tags from file names. Examples 1 to 15 and 19 as tests.
+- [x] **Stage 1:** the logic with tests and no page: reading subtitles, choosing which lines count, making and merging spans, names and tags from file names. Examples 1 to 15 and 19 as tests.
 - [ ] **Stage 2:** one episode from the page: pick a video, condense, tagged file with its cover picture written, Add to Apple Music. The first thing to try on a real episode.
 - [ ] **Stage 3:** whole folder: the list, pairing, the record, progress, failures listed at the end. Examples 16 to 18.
 - [ ] **Later:** telling Logbook the minutes.
@@ -169,7 +177,7 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 - In Music, the file sits under the show's name with the right episode number, a cover picture, the genre `Beeline` and the language as its grouping.
 - A smart playlist with the rules "Genre is Beeline" and "Grouping is Spanish" lists it without being touched.
 - Run the same folder twice. The second time, everything is unticked and marked "done".
-- Nothing is tested yet. This file is the spec only.
+- Stage 1, 2026-12-24: 56 tests pass. Examples 1 to 15 and 19 are tests and pass. `--check` was run on three real French subtitle files and gave sensible lines, lengths and tags. Not tested: anything with audio, since nothing cuts audio yet; `.vtt` and `.ass` files other than the ones written for the tests; Spanish files.
 
 ## 12. Instructions for Claude
 
@@ -183,5 +191,6 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 
 ## 13. Log
 
+- 2026-12-24: Stage 1 built: the logic and 56 tests, no page. A dry run on real files found two faults, both fixed: tags went wrong when given a full path, and a colon saved as an underscore came through in the show's name. Rule 2a added for a Mac's `._` files. Next: stage 2, one episode from the page.
 - 2026-12-24: The owner answered the open questions: no sub-folders, cover art wanted, sync by itself preferred. Added the Grouping tag for the language (30a) and cover art (31a, 31b). Next: stage 1.
 - 2026-12-24: Spec written after reading the README of Condenser by Ercan Serteli, whose idea this is. Nothing built. Next: the owner's agreement, then stage 1.

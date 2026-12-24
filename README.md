@@ -6,7 +6,24 @@ Part of the [PathToFluent](https://github.com/pathtofluent) tools. It works on i
 
 ## Status
 
-Not built yet. [SPEC.md](SPEC.md) says what it will do.
+Being built. [SPEC.md](SPEC.md) says what it will do. So far (0.1.0) there is the logic and its tests, and no page: nothing cuts audio yet.
+
+You can see what Beeline would keep from an episode by pointing it at the subtitle file:
+
+```
+python3 beeline.py --check "Show Name_S01E02_Title.srt" --language es
+```
+
+It reports how many lines count as speech, how long the condensed audio would be, and the name and tags the file would get. It needs Python 3 and nothing else.
+
+## Tests
+
+```
+python3 tests/test_spans.py
+python3 tests/test_lines.py
+python3 tests/test_names.py
+python3 tests/test_subs.py
+```
 
 ## Credit
 
