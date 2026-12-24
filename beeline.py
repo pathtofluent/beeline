@@ -2,8 +2,9 @@
 """PathToFluent Beeline: an episode's audio cut down to the spoken stretches.
 
 Start it with  python3 beeline.py  and a page opens in your browser. Pick an
-episode you have already watched; Beeline finds its subtitles, keeps only the
-stretches where someone speaks, and writes one tagged .m4a for Apple Music.
+episode you have already watched, or a show's whole folder; Beeline finds the
+subtitles, keeps only the stretches where someone speaks, and writes one
+tagged .m4a per episode for Apple Music.
 
 It needs Python 3 and ffmpeg, and nothing else. It only ever reads your videos
 and subtitles.
@@ -28,10 +29,11 @@ import threading
 import time
 import webbrowser
 from array import array
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 DEFAULT_PADDING_MS = 500
 DEFAULT_MIN_GAP_MS = 300
@@ -42,6 +44,7 @@ DEFAULT_BITRATE_KBPS = 128
 DEFAULT_PORT = 8779
 FADE_MS = 8
 COVER_SIZE = 600
+RECORD_NAME = "beeline_done.json"
 
 VIDEO_EXTS = (".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".mp3", ".m4a")
 SUB_EXTS = (".srt", ".vtt", ".ass")
@@ -616,13 +619,31 @@ def aac_encoder():
     return _TOOLS["encoder"]
 
 
+_PROBED = {}
+
+
 def probe(path):
-    """A file's length and streams, from ffprobe."""
+    """A file's length and streams, from ffprobe. Remembered while the file
+    is unchanged, so reading a folder a second time is quick."""
+    try:
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    if key and key in _PROBED:
+        return _PROBED[key]
+    info = _probe(path)
+    if key:
+        _PROBED[key] = info
+    return info
+
+
+def _probe(path):
     done = subprocess.run([find_tool("ffprobe"), "-v", "error", "-print_format", "json",
                            "-show_format", "-show_streams", path],
                           capture_output=True, text=True, timeout=60)
     if done.returncode != 0:
-        raise Problem("ffprobe could not read this file: %s" % done.stderr.strip()[-300:])
+        raise Problem("this file could not be read as video or audio")
     data = json.loads(done.stdout or "{}")
     try:
         duration = int(float(data["format"]["duration"]) * 1000)
@@ -747,6 +768,105 @@ def send_to_music(file_path, music_folder, staging_folder):
     except OSError:
         shutil.move(staged, target)
     return target
+
+
+# --------------------------------------------------------------- the record
+
+def read_record(folder):
+    """Rule 36: what has been condensed from this folder, by video name.
+    A missing or damaged record reads as empty; it is never an error."""
+    try:
+        with open(os.path.join(folder, RECORD_NAME), encoding="utf-8") as f:
+            data = json.load(f)
+        episodes = data.get("episodes")
+        return episodes if isinstance(episodes, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def record_entry(result, date):
+    return {"date": date, "file": result.get("name", ""),
+            "before_ms": result.get("before_ms"), "after_ms": result.get("after_ms"),
+            "music": bool(result.get("music"))}
+
+
+def write_record(folder, video_name, entry):
+    """Add one episode to the folder's record, keeping the rest."""
+    episodes = read_record(folder)
+    episodes[video_name] = entry
+    path = os.path.join(folder, RECORD_NAME)
+    part = path + ".part"
+    with open(part, "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "episodes": episodes}, f, indent=2, ensure_ascii=False)
+    os.replace(part, path)
+
+
+# ------------------------------------------------------------ a whole folder
+
+def folder_videos(names):
+    """Rules 2 and 2a: the episodes among a folder's file names."""
+    return sorted((n for n in names
+                   if not n.startswith(".") and n.lower().endswith(VIDEO_EXTS)), key=str.lower)
+
+
+def arrange_rows(rows, record):
+    """Rules 7, 24 and 37: put a folder's episodes in order and decide which
+    start ticked. Each row is what look() gives, or {"name", "problem"}."""
+    for r in rows:
+        key = episode_key(r["name"])
+        r["season"], r["episode"] = key if key else (None, None)
+        done = record.get(r["name"])
+        r["done"] = (done or {}).get("date", "") if isinstance(done, dict) else ""
+        r["again"] = bool(done) or bool(r.get("exists"))
+        r["can_tick"] = not r.get("problem")
+        r["ticked"] = r["can_tick"] and not r["again"]
+        if done:
+            r["status"] = "done " + r["done"] if r["done"] else "done"
+        elif r.get("exists"):
+            r["status"] = "file already there"
+        else:
+            r["status"] = ""
+
+    def order(r):
+        if r["episode"] is None:
+            return (1, 0, 0, r["name"].lower())
+        return (0, r["season"] if r["season"] is not None else -1, r["episode"], r["name"].lower())
+    return sorted(rows, key=order)
+
+
+def common_show(rows):
+    """The show most of a folder's episodes agree on."""
+    counts = {}
+    for r in rows:
+        show = r.get("show") or ""
+        if show:
+            counts[show] = counts.get(show, 0) + 1
+    return max(sorted(counts), key=counts.get) if counts else ""
+
+
+def scan_folder(folder, settings, show=""):
+    """Rule 1: everything the page lists for a folder. Sub-folders are not read."""
+    if not os.path.isdir(folder):
+        raise Problem("No such folder: %s" % folder)
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        raise Problem("That folder cannot be opened.")
+    videos = folder_videos(names)
+
+    def one(name):
+        try:
+            return look(os.path.join(folder, name), settings, show=show)
+        except Problem as e:
+            return {"name": name, "video": os.path.join(folder, name), "problem": str(e)}
+        except Exception as e:
+            return {"name": name, "video": os.path.join(folder, name),
+                    "problem": "could not be read (%s)" % e.__class__.__name__}
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        rows = list(pool.map(one, videos))
+    rows = arrange_rows(rows, read_record(folder))
+    return {"folder": folder, "rows": rows, "show": show or common_show(rows)}
 
 
 # ------------------------------------------------------------- one episode
@@ -916,39 +1036,57 @@ def condense(video, settings, source="", audio_index=None, show="", again=False,
                 notes.append("not added to Apple Music (%s)" % e.__class__.__name__)
         else:
             notes.append("not added to Apple Music: " + reason)
+    try:
+        write_record(row["folder"], row["name"],
+                     record_entry(result, time.strftime("%Y-%m-%d")))         # rule 36
+    except OSError:
+        notes.append("the record could not be written in the video folder")
     return result
 
 
 # ------------------------------------------------------------------ the job
 
-JOB = {"state": "idle", "progress": 0.0, "name": "", "result": None, "error": ""}
+JOB = {"state": "idle", "progress": 0.0, "name": "", "index": 0, "total": 0, "results": []}
 JOB_LOCK = threading.Lock()
 
 
-def _run_job(req, settings, settings_path=None):
+def _run_job(episodes, settings, add_to_music, settings_path=None):
+    """Condense the episodes one after another. Rule 38: one failing does not
+    stop the rest; every outcome is kept for the page."""
     staging = os.path.join(os.path.dirname(os.path.abspath(settings_path or SETTINGS_PATH)),
                            "beeline-staging")
+    total = len(episodes)
+    results = []
+    for i, ep in enumerate(episodes):
+        name = os.path.basename(ep.get("video", ""))
+        JOB.update(index=i, name=name, progress=i / float(total))
 
-    def progress(p):
-        JOB["progress"] = p
-    try:
-        result = condense(req["video"], settings, req.get("source", ""), req.get("audio_index"),
-                          req.get("show", ""), bool(req.get("again")),
-                          bool(req.get("add_to_music")), progress, staging)
-        JOB.update(state="done", progress=1.0, result=result, error="")
-    except Problem as e:
-        JOB.update(state="failed", error=str(e), result=None)
-    except Exception as e:                                # never leave the page waiting
-        JOB.update(state="failed", error="Something went wrong: %r" % e, result=None)
+        def progress(p, i=i):
+            JOB["progress"] = (i + p) / float(total)
+        try:
+            result = condense(ep["video"], settings, ep.get("source", ""), ep.get("audio_index"),
+                              ep.get("show", ""), bool(ep.get("again")), add_to_music,
+                              progress, staging)
+            results.append(dict(result, ok=True, video=ep["video"]))
+        except Problem as e:
+            results.append({"ok": False, "name": name, "video": ep.get("video", ""), "error": str(e)})
+        except Exception as e:                            # never leave the page waiting
+            results.append({"ok": False, "name": name, "video": ep.get("video", ""),
+                            "error": "Something went wrong: %r" % e})
+        JOB["results"] = list(results)
+    JOB.update(state="done", progress=1.0)
 
 
-def start_job(req, settings, settings_path=None):
+def start_job(episodes, settings, add_to_music, settings_path=None):
+    if not episodes:
+        raise Problem("Nothing is ticked.")
     with JOB_LOCK:
         if JOB["state"] == "running":
-            raise Problem("Beeline is already condensing an episode.")
-        JOB.update(state="running", progress=0.0, name=os.path.basename(req["video"]),
-                   result=None, error="")
-    threading.Thread(target=_run_job, args=(req, settings, settings_path), daemon=True).start()
+            raise Problem("Beeline is already condensing.")
+        JOB.update(state="running", progress=0.0, index=0, total=len(episodes),
+                   name=os.path.basename(episodes[0].get("video", "")), results=[])
+    threading.Thread(target=_run_job, args=(episodes, settings, add_to_music, settings_path),
+                     daemon=True).start()
 
 
 # --------------------------------------------------------------- the server
@@ -958,7 +1096,7 @@ def list_dir(path, kind):
     path = os.path.abspath(os.path.expanduser(path or "~"))
     if not os.path.isdir(path):
         path = os.path.dirname(path) if os.path.isdir(os.path.dirname(path)) else os.path.expanduser("~")
-    exts = SUB_EXTS if kind == "subs" else () if kind == "folder" else VIDEO_EXTS
+    exts = SUB_EXTS if kind == "subs" else VIDEO_EXTS
     dirs, files = [], []
     try:
         entries = sorted(os.listdir(path), key=str.lower)
@@ -1058,9 +1196,18 @@ class Handler(BaseHTTPRequestHandler):
                 settings["last_folder"] = row["folder"]
                 save_settings(settings, self.settings_path)
                 return self._send(200, row)
+            if url.path == "/api/scan":
+                found = scan_folder(req.get("folder", ""), settings, req.get("show", ""))
+                settings["last_folder"] = found["folder"]
+                save_settings(settings, self.settings_path)
+                return self._send(200, found)
             if url.path == "/api/condense":
                 save_settings(settings, self.settings_path)
-                start_job(req, settings, self.settings_path)
+                episodes = req.get("episodes")
+                if episodes is None:
+                    episodes = [req]
+                start_job([e for e in episodes if isinstance(e, dict) and e.get("video")],
+                          settings, bool(req.get("add_to_music")), self.settings_path)
                 return self._send(200, dict(JOB))
             return self._send(404, {"error": "Not found."})
         except Problem as e:
@@ -1078,11 +1225,11 @@ PAGE = r"""<!doctype html>
 @media(prefers-color-scheme:dark){:root{--bg:#161617;--card:#212123;--ink:#ececec;--mute:#9a9aa0;--line:#333336;--acc:#6fc3ab;--acc2:#23332f;--bad:#ff8a80}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-main{max-width:760px;margin:0 auto;padding:24px 16px 60px}
+main{max-width:820px;margin:0 auto;padding:24px 16px 60px}
 h1{font-size:24px;margin:0}
 header{display:flex;align-items:baseline;gap:10px;margin-bottom:4px}
 header span,.mute{color:var(--mute)}
-.lead{color:var(--mute);margin:0 0 18px}
+.lead{color:var(--mute);margin:0 0 14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
 h2{font-size:15px;margin:0 0 10px}
 label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
@@ -1095,6 +1242,9 @@ button{font:inherit;padding:8px 14px;border-radius:7px;border:1px solid var(--li
 button.go{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600;padding:10px 18px}
 @media(prefers-color-scheme:dark){button.go{color:#10201c}}
 button:disabled{opacity:.5;cursor:default}
+button.link{border:0;background:none;color:var(--acc);padding:0 4px}
+.modes{display:flex;gap:6px;margin-bottom:14px}
+.modes button[aria-pressed=true]{background:var(--acc2);border-color:var(--acc);font-weight:600}
 .tick{display:flex;gap:8px;align-items:flex-start;margin:10px 0 0;color:var(--ink);font-size:15px}
 .tick input{margin-top:4px}
 .big{font-size:20px;font-weight:600;margin:4px 0}
@@ -1102,7 +1252,13 @@ button:disabled{opacity:.5;cursor:default}
 .bad{color:var(--bad)}
 .good{background:var(--acc2);border-radius:8px;padding:12px;margin-top:12px}
 table{border-collapse:collapse;width:100%;font-size:14px;margin-top:6px}
-td{padding:3px 0;vertical-align:top}td:first-child{color:var(--mute);width:110px}
+#tags td{padding:3px 0;vertical-align:top}#tags td:first-child{color:var(--mute);width:110px}
+#eps td{padding:8px 6px;border-top:1px solid var(--line);vertical-align:top}
+#eps td:first-child{width:28px;padding-left:0}
+#eps td.len{white-space:nowrap;text-align:right;color:var(--mute)}
+#eps tr.off td{opacity:.6}
+#eps select{width:auto;max-width:190px;padding:4px 6px;font-size:13px;margin-top:4px}
+#eps .note{margin:2px 0 0}
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:12px}
 .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
 .path{font-size:13px;color:var(--mute);word-break:break-all}
@@ -1114,18 +1270,22 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .dl div{padding:8px 14px;border-bottom:1px solid var(--line);cursor:pointer;word-break:break-word}
 .dl div:hover{background:var(--acc2)}
 .dl .d{font-weight:600}
-.df{padding:10px 14px;text-align:right}
+.dl .x{cursor:default;color:var(--mute)}.dl .x:hover{background:none}
+.df{padding:10px 14px;display:flex;justify-content:flex-end;gap:8px}
 [hidden]{display:none!important}
 </style></head><body><main>
 <header><h1>Beeline</h1><span id="ver"></span></header>
-<p class="lead">An episode you have watched, cut down to the talking, for Apple Music.</p>
+<p class="lead">Episodes you have watched, cut down to the talking, for Apple Music.</p>
 <div class="card bad" id="noff" hidden>ffmpeg was not found, so Beeline cannot cut audio. Install it, for example with <b>brew install ffmpeg</b>, then start Beeline again.</div>
 
+<div class="modes"><button id="m1" aria-pressed="true">One episode</button><button id="m2" aria-pressed="false">Whole folder</button></div>
+
 <div class="card">
-  <h2>Episode</h2>
+  <h2 id="pickh">Episode</h2>
   <div class="row"><input type="text" id="video" placeholder="Choose a video you have subtitles for" spellcheck="false"><button id="pick">Choose…</button></div>
   <label for="lang">Language I'm learning</label>
   <select id="lang"></select>
+  <p class="note" id="reading" hidden>Reading the folder…</p>
   <p class="note bad" id="lookerr" hidden></p>
 </div>
 
@@ -1146,7 +1306,20 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
   <table id="tags"></table>
   <p class="path" id="out"></p>
   <label class="tick" id="againrow" hidden><input type="checkbox" id="again"><span>Condense again. A file of this name is already there and will be replaced.</span></label>
-  <label class="tick"><input type="checkbox" id="music"><span>Add to Apple Music<br><span class="note" id="musicnote"></span></span></label>
+</div>
+
+<div class="card" id="fold" hidden>
+  <h2 id="foldname"></h2>
+  <div class="big" id="ftotal"></div>
+  <p class="note" id="fcount"></p>
+  <label for="fshow">Show, for every episode</label>
+  <input type="text" id="fshow" spellcheck="false">
+  <p class="note" style="margin-top:12px">Tick <button class="link" id="tall">all</button> <button class="link" id="tnew">not yet done</button> <button class="link" id="tnone">none</button></p>
+  <table id="eps"></table>
+</div>
+
+<div class="card" id="act" hidden>
+  <label class="tick" style="margin-top:0"><input type="checkbox" id="music"><span>Add to Apple Music<br><span class="note" id="musicnote"></span></span></label>
   <p style="margin:14px 0 0"><button class="go" id="go">Condense</button></p>
   <div class="bar" id="bar" hidden><i></i></div>
   <p class="note" id="working" hidden></p>
@@ -1172,13 +1345,15 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 </main>
 
 <dialog id="dlg"><div class="dh"><b id="dtitle"></b><div class="path" id="dpath"></div></div>
-<div class="dl" id="dlist"></div><div class="df"><button id="dclose">Cancel</button></div></dialog>
+<div class="dl" id="dlist"></div><div class="df"><button id="duse" class="go" hidden>Use this folder</button><button id="dclose">Cancel</button></div></dialog>
 
 <script>
 const $=id=>document.getElementById(id);
-let state=null,row=null,timer=null,pickKind="video";
+let state=null,row=null,scan=null,timer=null,pickKind="video",mode="one",paths={one:"",folder:""},busy=false,seq=0;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cap=s=>s?s.charAt(0).toUpperCase()+s.slice(1):"";
 const mins=ms=>Math.max(1,Math.round(ms/60000))+" min";
+const long=ms=>{const m=Math.max(1,Math.round(ms/60000));return m<60?m+" min":Math.floor(m/60)+" h "+(m%60)+" min";};
 async function api(path,body){
   const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
   const j=await r.json();if(!r.ok)throw new Error(j.error||"Something went wrong.");return j;
@@ -1203,28 +1378,45 @@ function musicBox(s,want){
   $("music").disabled=!ok;$("music").checked=ok&&want;
   $("musicnote").textContent=ok?"A copy goes into Music's folder and Music files it by itself. The file here stays.":s.music_reason;
 }
+function setMode(m){
+  paths[mode]=$("video").value.trim();mode=m;
+  $("m1").setAttribute("aria-pressed",m==="one");$("m2").setAttribute("aria-pressed",m==="folder");
+  $("pickh").textContent=m==="one"?"Episode":"Folder";
+  $("video").placeholder=m==="one"?"Choose a video you have subtitles for":"Choose a show's folder";
+  $("video").value=paths[m];$("lookerr").hidden=true;$("done").hidden=true;$("joberr").hidden=true;
+  refresh(false);
+}
+function refresh(keep){return mode==="one"?doLook(keep):doScan(keep);}
+function panels(){
+  $("ep").hidden=mode!=="one"||!row;$("fold").hidden=mode!=="folder"||!scan;
+  $("act").hidden=$("ep").hidden&&$("fold").hidden;
+}
+
+// ---- one episode
 async function doLook(keep){
   const video=$("video").value.trim();$("lookerr").hidden=true;
-  if(!video){$("ep").hidden=true;return;}
+  if(!video){row=null;panels();return;}
   const body={video,settings:settings()};
   if(keep&&row&&row.video===video){body.source=$("source").value;body.audio_index=+$("audio").value;body.show=$("show").value.trim();}
-  try{row=await api("/api/look",body);showRow(keep);}
-  catch(e){$("ep").hidden=true;$("lookerr").textContent=e.message;$("lookerr").hidden=false;}
+  const mine=++seq;
+  try{const r=await api("/api/look",body);if(mine!==seq)return;row=r;showRow(keep);}
+  catch(e){if(mine!==seq)return;row=null;$("lookerr").textContent=e.message;$("lookerr").hidden=false;}
+  panels();
 }
 function showRow(keep){
-  const r=row;$("ep").hidden=false;$("epname").textContent=r.name;
+  const r=row;$("epname").textContent=r.name;
   if(!keep){$("done").hidden=true;$("joberr").hidden=true;$("again").checked=false;}
   const bad=!!r.problem;
-  $("problem").hidden=!bad;$("problem").textContent=bad?r.problem.charAt(0).toUpperCase()+r.problem.slice(1)+".":"";
+  $("problem").hidden=!bad;$("problem").textContent=bad?cap(r.problem)+".":"";
   if(r.spans){
     $("lengths").textContent=(r.duration_ms?mins(r.duration_ms)+" to ":"")+mins(r.condensed_ms);
     $("counts").textContent=`${r.kept} of ${r.lines} subtitle lines count as speech, in ${r.spans} stretches.`;
   }else{$("lengths").textContent=r.duration_ms?mins(r.duration_ms):"";$("counts").textContent="";}
   $("source").innerHTML=(r.sources.length?"":`<option value="">None found</option>`)+r.sources.map(s=>`<option value="${esc(s.id)}">${esc(s.label)}</option>`).join("");
-  $("source").value=r.source;$("sourcenote").textContent=r.source_note&&r.source_note!=="no subtitles"?r.source_note.charAt(0).toUpperCase()+r.source_note.slice(1)+".":"";
+  $("source").value=r.source;$("sourcenote").textContent=r.source_note&&r.source_note!=="no subtitles"?cap(r.source_note)+".":"";
   $("audio").innerHTML=r.audio.map(a=>`<option value="${a.index}">${esc(a.label)}</option>`).join("");
   if(r.audio_index!==null)$("audio").value=r.audio_index;
-  $("audionote").textContent=r.audio_note?r.audio_note.charAt(0).toUpperCase()+r.audio_note.slice(1)+".":"";
+  $("audionote").textContent=r.audio_note?cap(r.audio_note)+".":"";
   if(document.activeElement!==$("show"))$("show").value=r.show;
   const t=r.tags,rows=[["Title",t.title],["Artist",t.artist],["Album",t.album],
     ["Track",t.track!==undefined?t.track+(t.disc!==undefined?", disc "+t.disc:""):""],
@@ -1232,49 +1424,126 @@ function showRow(keep){
   $("tags").innerHTML=rows.filter(x=>x[1]!==undefined&&x[1]!=="").map(x=>`<tr><td>${x[0]}</td><td>${esc(x[1])}</td></tr>`).join("");
   $("out").textContent="File: "+r.out_path;
   $("againrow").hidden=!r.exists;
-  $("go").disabled=bad||!state.ffmpeg;
+  $("go").textContent="Condense";$("go").disabled=bad||!state.ffmpeg||busy;
 }
-function later(){clearTimeout(timer);timer=setTimeout(()=>doLook(true),350);}
+
+// ---- whole folder
+async function doScan(keep){
+  const folder=$("video").value.trim();$("lookerr").hidden=true;
+  if(!folder){scan=null;panels();return;}
+  const old={};if(keep&&scan&&scan.folder===folder)scan.rows.forEach(r=>old[r.name]={t:r.ticked,a:r.audio_index});
+  const body={folder,settings:settings()};
+  if(keep&&scan&&scan.folder===folder)body.show=$("fshow").value.trim();
+  const mine=++seq;$("reading").hidden=false;
+  try{
+    const s=await api("/api/scan",body);if(mine!==seq)return;
+    s.rows.forEach(r=>{const o=old[r.name];if(o){r.ticked=o.t&&r.can_tick;if(o.a!==undefined&&o.a!==null)r.audio_index=o.a;}});
+    scan=s;if(!keep){$("done").hidden=true;$("joberr").hidden=true;}
+    showScan();
+  }catch(e){if(mine!==seq)return;scan=null;$("lookerr").textContent=e.message;$("lookerr").hidden=false;}
+  $("reading").hidden=true;panels();
+}
+function rowNotes(r){
+  const n=[];
+  if(r.problem)n.push(`<span class="bad">${esc(cap(r.problem))}.</span>`);
+  if(r.status)n.push(esc(cap(r.status))+"."+(r.ticked?" Will be condensed again.":""));
+  if(r.source_note&&r.source_note!=="no subtitles")n.push(esc(cap(r.source_note))+".");
+  if(r.audio_note)n.push(esc(cap(r.audio_note))+".");
+  return n.join(" ");
+}
+function showScan(){
+  const s=scan;$("foldname").textContent=s.folder.split("/").pop()||s.folder;
+  if(document.activeElement!==$("fshow"))$("fshow").value=s.show;
+  $("eps").innerHTML=s.rows.map((r,i)=>{
+    const title=r.tags?r.tags.title:r.name;
+    const len=r.spans?(r.duration_ms?mins(r.duration_ms)+" to ":"")+mins(r.condensed_ms):(r.duration_ms?mins(r.duration_ms):"");
+    const audio=r.audio&&r.audio.length>1?`<br><select data-a="${i}" aria-label="Audio track">${r.audio.map(a=>`<option value="${a.index}"${a.index===r.audio_index?" selected":""}>${esc(a.label)}</option>`).join("")}</select>`:"";
+    return `<tr class="${r.ticked?"":"off"}"><td><input type="checkbox" data-i="${i}" aria-label="${esc(title)}"${r.ticked?" checked":""}${r.can_tick?"":" disabled"}></td>`+
+      `<td><b>${esc(title)}</b><div class="note">${rowNotes(r)}</div>${audio}</td><td class="len">${len}</td></tr>`;
+  }).join("")||`<tr><td colspan="3" class="mute">No videos in this folder. Sub-folders are not read.</td></tr>`;
+  totals();
+}
+function totals(){
+  const t=scan.rows.filter(r=>r.ticked);
+  const before=t.reduce((a,r)=>a+(r.duration_ms||0),0),after=t.reduce((a,r)=>a+(r.condensed_ms||0),0);
+  $("ftotal").textContent=t.length?long(before)+" to "+long(after):"Nothing ticked";
+  const done=scan.rows.filter(r=>r.again).length,bad=scan.rows.filter(r=>!r.can_tick).length;
+  $("fcount").textContent=`${t.length} of ${scan.rows.length} episodes ticked.`+(done?` ${done} already done.`:"")+(bad?` ${bad} cannot be condensed.`:"");
+  $("go").textContent=!t.length?"Condense":t.length===1?"Condense 1 episode":`Condense ${t.length} episodes`;
+  $("go").disabled=!t.length||!state.ffmpeg||busy;
+}
+function tickAll(f){scan.rows.forEach(r=>r.ticked=r.can_tick&&f(r));showScan();}
+$("eps").onchange=e=>{
+  const el=e.target;
+  if(el.dataset.i!==undefined){scan.rows[+el.dataset.i].ticked=el.checked;showScan();}
+  if(el.dataset.a!==undefined){scan.rows[+el.dataset.a].audio_index=+el.value;}
+};
+$("tall").onclick=()=>tickAll(()=>true);$("tnew").onclick=()=>tickAll(r=>!r.again);$("tnone").onclick=()=>tickAll(()=>false);
+
+// ---- condensing
+function later(ms){clearTimeout(timer);timer=setTimeout(()=>refresh(true),ms||350);}
 async function go(){
   $("joberr").hidden=true;$("done").hidden=true;
-  try{
-    await api("/api/condense",{video:row.video,source:$("source").value,audio_index:+$("audio").value,
-      show:$("show").value.trim(),again:$("again").checked,add_to_music:$("music").checked,settings:settings()});
-    $("go").disabled=true;$("bar").hidden=false;$("working").hidden=false;poll();
-  }catch(e){$("joberr").textContent=e.message;$("joberr").hidden=false;}
+  let body;
+  if(mode==="one"){
+    body={episodes:[{video:row.video,source:$("source").value,audio_index:+$("audio").value,show:$("show").value.trim(),again:$("again").checked}]};
+  }else{
+    const show=$("fshow").value.trim();
+    body={episodes:scan.rows.filter(r=>r.ticked).map(r=>({video:r.video,audio_index:r.audio_index,show,again:r.again}))};
+  }
+  body.add_to_music=$("music").checked;body.settings=settings();
+  try{await api("/api/condense",body);busy=true;$("go").disabled=true;poll();}
+  catch(e){$("joberr").textContent=e.message;$("joberr").hidden=false;}
 }
 async function poll(){
   let j;try{j=await api("/api/job");}catch(e){setTimeout(poll,1000);return;}
   if(j.state==="running"){
-    $("bar").hidden=false;$("working").hidden=false;$("go").disabled=true;
+    busy=true;$("act").hidden=false;$("bar").hidden=false;$("working").hidden=false;$("go").disabled=true;
     $("bar").firstElementChild.style.width=Math.round(j.progress*100)+"%";
-    $("working").textContent="Condensing "+j.name+"…";setTimeout(poll,500);return;
+    $("working").textContent=(j.total>1?`${j.index+1} of ${j.total}: `:"Condensing ")+j.name+"…";
+    setTimeout(poll,500);return;
   }
-  $("bar").hidden=true;$("working").hidden=true;$("bar").firstElementChild.style.width="0";
-  if(j.state==="failed"){$("joberr").textContent=j.error;$("joberr").hidden=false;$("go").disabled=false;}
-  if(j.state==="done"&&j.result){
-    const r=j.result;
-    $("done").innerHTML=`<b>${esc(r.name)}</b><br>${r.before_ms?mins(r.before_ms)+" to ":""}${mins(r.after_ms)}`+
+  const was=busy;busy=false;$("bar").hidden=true;$("working").hidden=true;$("bar").firstElementChild.style.width="0";
+  if(j.state!=="done"||!was)return;
+  const ok=j.results.filter(r=>r.ok),bad=j.results.filter(r=>!r.ok);
+  let h="";
+  if(j.results.length===1&&ok.length){
+    const r=ok[0];
+    h=`<b>${esc(r.name)}</b><br>${r.before_ms?mins(r.before_ms)+" to ":""}${mins(r.after_ms)}`+
       (r.music?"<br>Added to Apple Music. It will appear under "+esc(r.tags.artist||"the show")+".":"")+
-      (r.notes.length?"<br>"+r.notes.map(n=>esc(n.charAt(0).toUpperCase()+n.slice(1))+".").join(" "):"")+
-      `<div class="path">${esc(r.out_path)}</div>`;
-    $("done").hidden=false;
-    if(row){await doLook(true);}
+      (r.notes.length?"<br>"+r.notes.map(n=>esc(cap(n))+".").join(" "):"")+`<div class="path">${esc(r.out_path)}</div>`;
+  }else if(ok.length){
+    const before=ok.reduce((a,r)=>a+(r.before_ms||0),0),after=ok.reduce((a,r)=>a+(r.after_ms||0),0),sent=ok.filter(r=>r.music).length;
+    h=`<b>${ok.length} ${ok.length===1?"episode":"episodes"} condensed</b><br>${long(before)} to ${long(after)}`+
+      (sent?`<br>${sent===ok.length?"All":sent} added to Apple Music.`:"");
+    const noted=ok.filter(r=>r.notes.length);
+    if(noted.length)h+="<br>"+noted.map(r=>esc(r.name)+": "+r.notes.map(n=>esc(n)).join(", ")+".").join("<br>");
+    h+=`<div class="path">${esc(ok[0].out_path.slice(0,ok[0].out_path.lastIndexOf("/")))}</div>`;
   }
+  await refresh(mode==="one");
+  if(bad.length){
+    $("joberr").innerHTML=(j.results.length>1?`<b>${bad.length} failed</b><br>`:"")+bad.map(r=>(j.results.length>1?esc(r.name)+": ":"")+esc(r.error)).join("<br>");
+    $("joberr").hidden=false;
+  }
+  if(h){$("done").innerHTML=h;$("done").hidden=false;}
 }
+
+// ---- choosing files and folders
 async function browse(path){
   let d;try{d=await api("/api/list?kind="+(pickKind==="subs"?"subs":"video")+"&path="+encodeURIComponent(path));}
-  catch(e){$("dlist").innerHTML=`<div class="bad">${esc(e.message)}</div>`;return;}
-  $("dpath").textContent=d.path;
+  catch(e){$("dlist").innerHTML=`<div class="x bad">${esc(e.message)}</div>`;return;}
+  $("dpath").textContent=d.path;$("duse").dataset.p=d.path;
+  const f=pickKind==="folder";
   let h=d.parent?`<div class="d" data-d="${esc(d.parent)}">↑ Up</div>`:"";
   h+=d.dirs.map(n=>`<div class="d" data-d="${esc(d.path+"/"+n)}">${esc(n)}</div>`).join("");
-  h+=d.files.map(n=>`<div data-f="${esc(d.path+"/"+n)}">${esc(n)}</div>`).join("");
-  $("dlist").innerHTML=h||`<div class="mute">Nothing here.</div>`;$("dlist").scrollTop=0;
+  h+=d.files.map(n=>f?`<div class="x">${esc(n)}</div>`:`<div data-f="${esc(d.path+"/"+n)}">${esc(n)}</div>`).join("");
+  $("dlist").innerHTML=h||`<div class="x">Nothing here.</div>`;$("dlist").scrollTop=0;
 }
 function openPicker(kind){
-  pickKind=kind;$("dtitle").textContent=kind==="subs"?"Choose a subtitle file":"Choose a video";
-  const v=$("video").value.trim();
-  const start=v?v.slice(0,v.lastIndexOf("/")):state.start_folder;
+  pickKind=kind;$("dtitle").textContent=kind==="subs"?"Choose a subtitle file":kind==="folder"?"Choose a show's folder":"Choose a video";
+  $("duse").hidden=kind!=="folder";
+  const v=$("video").value.trim(),up=p=>p?p.slice(0,p.lastIndexOf("/")):"";
+  const start=kind==="folder"?(v||up(paths.one)):(up(v)||(mode==="one"?paths.folder:""));
   $("dlg").showModal();browse(start||state.start_folder);
 }
 $("dlist").onclick=e=>{
@@ -1288,17 +1557,21 @@ $("dlist").onclick=e=>{
     $("source").value=id;doLook(true);
   }else{$("video").value=el.dataset.f;row=null;doLook(false);}
 };
+$("duse").onclick=()=>{$("dlg").close();$("video").value=$("duse").dataset.p;scan=null;doScan(false);};
 $("dclose").onclick=()=>$("dlg").close();
-$("pick").onclick=()=>openPicker("video");$("picksub").onclick=()=>openPicker("subs");
-$("video").onchange=()=>{row=null;doLook(false);};
-$("lang").onchange=()=>{row=null;doLook(false);};
-["source","audio","sung"].forEach(i=>$(i).onchange=()=>doLook(true));
-["padding","gap","shift","show","outfolder"].forEach(i=>$(i).oninput=later);
+$("pick").onclick=()=>openPicker(mode==="one"?"video":"folder");$("picksub").onclick=()=>openPicker("subs");
+$("m1").onclick=()=>setMode("one");$("m2").onclick=()=>setMode("folder");
+$("video").onchange=()=>{row=null;scan=null;refresh(false);};
+$("lang").onchange=()=>{row=null;refresh(mode==="folder");};
+["source","audio"].forEach(i=>$(i).onchange=()=>doLook(true));
+$("sung").onchange=()=>refresh(true);
+["padding","gap","shift","outfolder"].forEach(i=>$(i).oninput=()=>later(mode==="one"?350:900));
+$("show").oninput=()=>later(350);$("fshow").oninput=()=>later(900);
 ["bitrate","musicfolder","music"].forEach(i=>$(i).onchange=async()=>{
   try{const want=$("music").checked;const s=await api("/api/settings",{settings:settings()});state=s;
     musicBox(s,i==="music"?want:s.settings.add_to_music||want);}catch(e){}});
 $("go").onclick=go;
-api("/api/state").then(s=>{showState(s);return api("/api/job");}).then(j=>{if(j.state==="running")poll();});
+api("/api/state").then(s=>{showState(s);return api("/api/job");}).then(j=>{if(j.state==="running"){busy=true;poll();}});
 </script></body></html>
 """
 

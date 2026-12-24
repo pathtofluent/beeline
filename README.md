@@ -6,16 +6,17 @@ A 50-minute episode usually comes out at 20 to 30 minutes: the silences, the mus
 
 Part of the [PathToFluent](https://github.com/pathtofluent) tools. It works on its own.
 
-## What it does today (0.2.0)
+## What it does today (0.3.0)
 
-- Condenses **one episode at a time** from a page in your browser. Whole-folder mode is next.
+- Condenses **one episode** or **a whole folder** from a page in your browser.
+- Remembers what it has done: a second visit to a folder shows which episodes are finished, and leaves them unticked.
 - Finds the episode's subtitles by itself: a file with the same name, or the same episode number, or a text track inside the video. `.srt`, `.vtt` and `.ass` are read.
 - Skips lines that are not speech: `[music]`, `(sighs)`, `♪♪`, and sung lines such as the theme song.
 - Keeps half a second around each line, and never makes a cut shorter than 300 ms. Both can be changed.
 - Writes an `.m4a` named after the video into a `Beeline` folder beside it.
 - Tags the file so Apple Music lists it under the show, in episode order, with a cover picture.
 - Can put a copy straight into Apple Music.
-- Only ever reads your videos and subtitles.
+- Never changes, moves or deletes your videos and subtitles.
 
 See [CHANGELOG.md](CHANGELOG.md) for what is not done or not tried yet.
 
@@ -32,7 +33,12 @@ Nothing else. Beeline is one file and uses only what comes with Python.
 python3 beeline.py
 ```
 
-A page opens at `http://localhost:8779`. Choose a video, check what it found, press **Condense**. Stop it with Ctrl-C.
+A page opens at `http://localhost:8779`. Stop it with Ctrl-C.
+
+- **One episode:** choose a video, check what it found, press **Condense**.
+- **Whole folder:** choose a show's folder, check the list, untick anything you do not want, press **Condense**. Only the folder itself is read, not folders inside it. If one episode fails, the rest carry on and the failures are listed at the end.
+
+Beeline keeps a small record, `beeline_done.json`, in the video folder. That and the `Beeline` output folder are the only things it writes there.
 
 To see what would be kept from an episode without cutting anything:
 
@@ -76,6 +82,7 @@ python3 tests/test_names.py
 python3 tests/test_subs.py
 python3 tests/test_find.py
 python3 tests/test_cut.py
+python3 tests/test_folder.py
 ```
 
 No ffmpeg is needed for the tests.

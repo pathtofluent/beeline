@@ -77,8 +77,10 @@ Apple Music
 35. If the "Automatically Add to Music" folder cannot be found, the tick box is greyed out with the reason, and condensing still works.
 
 The record
-36. Each condensed episode is written to `beeline_done.json` in the video folder: the video's name, the date, the length before and after, and whether it was sent to Apple Music.
+36. Each condensed episode is written to `beeline_done.json` in the video folder: the video's name, the date, the length before and after, and whether it was sent to Apple Music. One episode mode writes it too.
 37. An episode in the record starts unticked and is marked "done" with its date.
+37a. An episode not in the record whose file is already in the output folder also starts unticked, marked "file already there".
+37b. Ticking a done episode condenses it again and replaces its file. The row says so.
 38. If an episode fails, the others carry on, and the failure is listed at the end with its reason.
 
 ## 4. Examples
@@ -163,6 +165,12 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 | A small picture stuck to the video file is not used as the cover | The one found was 350 pixels wide. A frame at 600 is sharper. |
 | The copy for Music is finished in a staging folder beside the settings file, then moved in whole | Music must never pick up half a file. |
 | The page answers only to this machine: `localhost`, and no other site's requests | It can list folders and write files, so nothing else should be able to ask it to. |
+| In Whole folder mode, ticking a done row is the "Condense again" of rule 24 | One tick per row is enough; a second box on every row would be clutter. |
+| A damaged or missing record reads as empty and is never an error | The record is a convenience. The files in the output folder still stop a silent overwrite. |
+| If the record cannot be written, the episode still counts as condensed and the result says so | A read-only drive with a separate output folder should still work. |
+| A folder is read four episodes at a time, and what ffprobe said about a file is remembered while the file is unchanged | Reading a season takes a second or two, and changing a setting does not start again from nothing. |
+| Episodes are listed by season and episode; files with no number come last | The order they will play in. |
+| The folder chooser shows a folder's videos greyed out | So it is plain which folder is the show's before pressing Use this folder. |
 | AGPL-3.0 or later, public repository | The owner's choice, 2026-12-24, as for the other tools. |
 
 ## 9. Open questions
@@ -176,7 +184,7 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 
 - [x] **Stage 1:** the logic with tests and no page: reading subtitles, choosing which lines count, making and merging spans, names and tags from file names. Examples 1 to 15 and 19 as tests.
 - [x] **Stage 2:** one episode from the page: pick a video, condense, tagged file with its cover picture written, Add to Apple Music. The first thing to try on a real episode.
-- [ ] **Stage 3:** whole folder: the list, pairing, the record, progress, failures listed at the end. Examples 16 to 18.
+- [x] **Stage 3:** whole folder: the list, pairing, the record, progress, failures listed at the end. Examples 16 to 18.
 - [ ] **Later:** telling Logbook the minutes.
 
 ## 11. How to check it works
@@ -186,6 +194,7 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 - In Music, the file sits under the show's name with the right episode number, a cover picture, the genre `Beeline` and the language as its grouping.
 - A smart playlist with the rules "Genre is Beeline" and "Grouping is Spanish" lists it without being touched.
 - Run the same folder twice. The second time, everything is unticked and marked "done".
+- Stage 3, 2026-12-24: 107 tests pass; examples 16 to 18 and 20 are among them. Tried from the page on a trial folder of links to four real French episodes plus one unreadable file: the list, the ticks, a three-episode run with its progress, the record, a second visit showing them done, condensing again, a `cover.jpg` from the folder, and an episode made to fail first while the next carried on and the failure was listed. One episode mode was run again afterwards. Not tested: a whole real season on the drive itself; Apple Music itself; listening by ear; Spanish; subtitles inside a video; several audio tracks and the per-row track choice; a mono source.
 - Stage 2, 2026-12-24: 96 tests pass. Two real French episodes were condensed, one from Python and one from the page in a browser: 49 minutes to 24 and 54 to 23, about 9 seconds each. The file's tags and cover picture were read back and are right. The audio was compared with the source at five cuts and lines up to the sample. A made-up clip whose audio starts 1.5 s late decodes with 1.5 s of silence in front, as it should. Not tested: Apple Music itself, since the trial pointed Add to Apple Music at an empty folder, not the real one; listening by ear; a Spanish episode; subtitles inside a video; a video with several audio tracks; a `cover.jpg` in the folder; a mono source.
 - Stage 1, 2026-12-24: 56 tests pass. Examples 1 to 15 and 19 are tests and pass. `--check` was run on three real French subtitle files and gave sensible lines, lengths and tags. Not tested: anything with audio, since nothing cuts audio yet; `.vtt` and `.ass` files other than the ones written for the tests; Spanish files.
 
@@ -201,6 +210,7 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 
 ## 13. Log
 
+- 2026-12-24: Stage 3 built, 0.3.0: Whole folder mode, the record, progress, failures listed. Rules 37a and 37b added. All three stages are done. Next: the owner runs a real season into Apple Music.
 - 2026-12-24: Stage 2 built, 0.2.0: the page, one episode, tagged `.m4a` with a cover picture, Add to Apple Music. Rule 21 changed to stereo; rules 24a and 24b added. Next: the owner tries a real episode into Apple Music, then stage 3.
 - 2026-12-24: Stage 1 built: the logic and 56 tests, no page. A dry run on real files found two faults, both fixed: tags went wrong when given a full path, and a colon saved as an underscore came through in the show's name. Rule 2a added for a Mac's `._` files. Next: stage 2, one episode from the page.
 - 2026-12-24: The owner answered the open questions: no sub-folders, cover art wanted, sync by itself preferred. Added the Grouping tag for the language (30a) and cover art (31a, 31b). Next: stage 1.
