@@ -1,0 +1,177 @@
+---
+project: Beeline
+status: specced
+owner: PathToFluent
+type: Local browser app (Python)
+created: 2026-12-24
+updated: 2026-12-24
+---
+
+# Beeline
+
+## 1. Goal
+An episode I have already watched is good listening practice, but half of it is silence, music and car chases. Beeline cuts an episode's audio down to the stretches where someone is speaking, using the subtitle timings, and gives me one tagged audio file per episode that Apple Music can take to my phone. "Working" means I point it at a season, press one button, and the episodes turn up in Apple Music in order, each noticeably shorter than the original.
+
+## 2. How I'll use it
+1. I start Beeline and my browser opens its page.
+2. I choose **One episode** and pick a video, or **Whole folder** and pick a season's folder.
+3. I pick the language I'm learning.
+4. Beeline lists what it found: episode, video, subtitles, audio track, and whether it has been condensed before. Episodes already done and episodes with no subtitles start unticked.
+5. I check the list, untick anything I don't want, and press **Condense**.
+6. A progress bar runs through the episodes. Each finished row shows the length before and after, for example "52 min to 31 min".
+7. With **Add to Apple Music** ticked, the files appear in Music by themselves, under the show's name, in episode order. From there they reach my phone the way the rest of my library does.
+
+## 3. Rules
+
+Finding episodes and subtitles
+1. Whole-folder mode reads the folder chosen and nothing beneath it.
+2. Any video or audio file ffmpeg can read counts as an episode: `.mp4`, `.mkv`, `.avi`, `.mov`, `.webm`, `.m4v`, `.mp3`, `.m4a`.
+3. A season and episode number are read from the file name, first match wins: `S01E03` / `s1e3`, then `1x03`, then `E03` / `Ep 3` / `Episode 3`. Case does not matter.
+4. A subtitle file belongs to a video if its name starts with the video's name, or failing that, if it carries the same season and episode number. `.srt`, `.vtt` and `.ass` are read.
+5. A subtitle file counts as the chosen language if its name carries the code or name (`.es.`, `.spa.`, `Spanish`, `español`). A file whose name carries no language is used when the episode has no file marked with it, and the row says so.
+6. Text subtitles inside the video count too, matched by the track's language tag. A separate file wins over an embedded track.
+7. An episode with no subtitles in the chosen language is listed unticked, marked "no subtitles", and cannot be ticked.
+8. When the video has more than one audio track, the one tagged with the chosen language is used; if none is tagged with it, the first is used and the row names it. The track can be changed per row.
+
+Which lines count as speech
+9. A line that is empty once its formatting is removed is ignored.
+10. A line made only of music symbols and spaces (`♩ ♪ ♫ ♬ ～`) is ignored.
+11. A line wholly inside brackets, parentheses or braces, such as `[música]` or `(suspira)`, is ignored. A line with speech beside a bracketed part is kept.
+12. A sung line, one that starts and ends with a music symbol, is ignored. This can be switched off in Settings.
+13. A speaker's dash or name at the start of a line does not change whether it counts.
+
+Cutting
+14. Each line that counts becomes a span from its start time to its end time, widened by the padding at both ends. The padding is 500 ms unless changed.
+15. A span never starts before 0 or ends after the end of the audio.
+16. Spans that overlap or touch are merged into one.
+17. Two spans less than the smallest gap apart are merged, keeping the audio between them. The smallest gap is 300 ms unless changed, so a cut is never shorter than a breath.
+18. The spans are joined in order with nothing added between them.
+19. A shift in milliseconds, 0 unless changed, moves every subtitle time before the spans are made, for subtitles that run early or late.
+20. If no line counts, no file is written and the row says "no speech found in the subtitles".
+
+The file
+21. One audio file per episode: AAC in an `.m4a` file at 128 kbps, with the channels of the source.
+22. The file is named after the video with `.m4a` in place of its extension: `Show Name_S01E02_Title.m4a`.
+23. Files are written to an output folder. Unless I choose another, it is a folder named `Beeline` beside the videos.
+24. An existing file of the same name is not replaced unless I tick **Condense again** for that row.
+25. The video and its subtitles are only read. Beeline never changes, moves or deletes them.
+
+Tags
+26. Title: `S01E02 Title` when the name has both, otherwise the file's name without its extension.
+27. Artist and album artist: the show's name, taken from the file name before the episode number, or from the folder's name if the file name has none. A leading list number on the folder, as in `004. Show Name`, is dropped.
+28. Album: the show's name and season, `Show Name S01`. With no season number, the show's name alone.
+29. Track number: the episode number. Disc number: the season number.
+30. Genre: `Beeline`, so one smart playlist can gather everything Beeline made.
+31. The show's name can be corrected on the page before condensing, once for the whole folder.
+
+Apple Music
+32. With **Add to Apple Music** ticked, a copy of each finished file is put in Music's "Automatically Add to Music" folder. Music moves it into the library by itself.
+33. The copy in the output folder stays where it is.
+34. Beeline never opens, reads or changes the Music library itself.
+35. If the "Automatically Add to Music" folder cannot be found, the tick box is greyed out with the reason, and condensing still works.
+
+The record
+36. Each condensed episode is written to `beeline_done.json` in the video folder: the video's name, the date, the length before and after, and whether it was sent to Apple Music.
+37. An episode in the record starts unticked and is marked "done" with its date.
+38. If an episode fails, the others carry on, and the failure is listed at the end with its reason.
+
+## 4. Examples
+
+Padding 500 ms and smallest gap 300 ms unless stated.
+
+| # | Given | Expected |
+|---|-------|----------|
+| 1 | Lines at 10.0-12.0 s and 20.0-21.0 s | Two spans: 9.5-12.5 and 19.5-21.5. 5.0 s of audio. |
+| 2 | Lines at 10.0-12.0 s and 12.8-14.0 s | Padded spans 9.5-12.5 and 12.3-14.5 overlap: one span, 9.5-14.5. |
+| 3 | Lines at 10.0-12.0 s and 13.2-14.0 s | Padded spans 9.5-12.5 and 12.7-14.5 are 200 ms apart, under the smallest gap: one span, 9.5-14.5. |
+| 4 | Lines at 10.0-12.0 s and 13.4-14.0 s | Padded spans are 400 ms apart: two spans, 9.5-12.5 and 12.9-14.5. |
+| 5 | First line at 0.2-1.5 s | Span 0.0-2.0, not -0.3. |
+| 6 | Last line ends at 3119.8 s in audio 3120.0 s long | Span ends at 3120.0. |
+| 7 | Line `♪♪` | Ignored. |
+| 8 | Line `[música tensa]` | Ignored. |
+| 9 | Line `(suspira) No lo sé.` | Kept. |
+| 10 | Line `♪ Bella ciao, bella ciao ♪` | Ignored. Kept if sung lines are switched on. |
+| 11 | Line `<i>- ¿Qué?</i>` | Kept. |
+| 12 | Line `<i></i>` | Ignored. |
+| 13 | Subtitles with only `[música]` lines | No file. Row says "no speech found in the subtitles". |
+| 14 | `La casa de papel_S01E02_Imprudencias letales.mp4` in folder `004. La casa de papel` | File `La casa de papel_S01E02_Imprudencias letales.m4a`; title `S01E02 Imprudencias letales`; artist `La casa de papel`; album `La casa de papel S01`; track 2; disc 1; genre `Beeline`. |
+| 15 | `holiday video.mp4` in folder `012. Entrevías` | Title `holiday video`; artist and album `Entrevías`; no track or disc number. |
+| 16 | A folder of 10 episodes, 3 in `beeline_done.json` | 7 ticked, 3 unticked and marked "done" with their dates. |
+| 17 | Episode with `Show_S01E03.srt` only, language Spanish | Used, and the row says "language not marked in file name". |
+| 18 | Episode with a French audio track and a Spanish one, language Spanish | The Spanish track is used. |
+| 19 | Shift of -400 ms, line at 10.0-12.0 s | Span 9.1-12.1. |
+
+## 5. Not doing
+
+- Finding speech without subtitles. No subtitles, no file.
+- Video. The output is audio only.
+- Downloading videos or subtitles.
+- Fixing subtitles that drift out of time through an episode. The shift moves all of them by one amount.
+- Reading or changing the Music library, making playlists, or syncing the phone. Beeline's part ends when the file is in Music's folder.
+- Writing to Logbook. Counting condensed listening as passive immersion is a later question.
+- Changing playback speed.
+
+## 6. Inputs and outputs
+
+- **Reads:** the video and subtitle files chosen; `beeline_done.json` in the video folder; its settings file.
+- **Writes:** `.m4a` files in the output folder; copies in Music's "Automatically Add to Music" folder when ticked; `beeline_done.json` in the video folder; its settings file.
+- **Settings file:** `~/.pathtofluent/beeline-settings.json`, outside the repository.
+- **Settings I can change:** language; padding (500 ms); smallest gap (300 ms); shift (0 ms); skip sung lines (on); bitrate (128 kbps); output folder; the path of Music's "Automatically Add to Music" folder (found by itself under `~/Music`, and changeable); Add to Apple Music (on).
+
+## 7. Where it runs
+
+- A Mac with Python 3 and nothing else to install from Python's side: the standard library only.
+- `ffmpeg` and `ffprobe` on the path. If either is missing, the page says so and how to get it.
+- Apple's Music app, only for rule 32.
+- Started with `python3 beeline.py`; the page opens at `http://localhost:8779`.
+
+## 8. Decisions made
+
+| Decision | Why |
+|----------|-----|
+| A tool of its own, not a Trailblazer mode | Trailblazer makes cards; this makes listening files. One page, one job. |
+| One file, standard library only | Same shape as Trailblazer and Logbook; nothing to install. |
+| AAC in `.m4a` at 128 kbps | Apple Music's own format; smaller than MP3 at the same quality. |
+| Files reach Music through its "Automatically Add to Music" folder | No scripting of the Music app, and Beeline never touches the library. |
+| Music moves what is put in that folder, so Beeline sends a copy and keeps its own record | The output folder stays whole, and "done" does not depend on Music. |
+| Genre `Beeline` | One smart playlist finds every file, whatever the show. |
+| A smallest gap of 300 ms on top of the padding | Without it, lines a fraction apart are cut with an audible hiccup. |
+| Sung lines skipped by default | Theme songs repeat every episode and are not conversation. |
+| The folder chosen is read, not its sub-folders | The same rule as Trailblazer; no surprises from stray folders. |
+| AGPL-3.0 or later, public repository | The owner's choice, 2026-12-24, as for the other tools. |
+
+## 9. Open questions
+
+- [ ] Me: does my Music library reach the phone by Sync Library or by cable? It changes only the README's last step.
+- [ ] Me: do any shows keep their seasons in sub-folders? If so, rule 1 needs a second look.
+- [ ] Me: do I want cover art on the files, a frame taken from the episode?
+- [ ] Claude: whether one ffmpeg pass can cut several hundred spans quickly on a long episode, or whether it must be done in batches. To be settled in stage 2.
+
+## 10. Build stages
+
+- [ ] **Stage 1:** the logic with tests and no page: reading subtitles, choosing which lines count, making and merging spans, names and tags from file names. Examples 1 to 15 and 19 as tests.
+- [ ] **Stage 2:** one episode from the page: pick a video, condense, tagged file written, Add to Apple Music. The first thing to try on a real episode.
+- [ ] **Stage 3:** whole folder: the list, pairing, the record, progress, failures listed at the end. Examples 16 to 18.
+- [ ] **Later:** cover art; telling Logbook the minutes; sub-folders.
+
+## 11. How to check it works
+
+- `python3 tests/test_spans.py` and the other files in `tests/` pass.
+- Condense one episode I know well. The file should be clearly shorter, start on the first spoken line, and have no clipped words or hiccups between lines.
+- In Music, the file sits under the show's name with the right episode number and the genre `Beeline`.
+- Run the same folder twice. The second time, everything is unticked and marked "done".
+- Nothing is tested yet. This file is the spec only.
+
+## 12. Instructions for Claude
+
+- Read this whole file before writing anything.
+- Build only the next unchecked stage, then stop and tell me what to test.
+- If a rule is unclear or two rules conflict, ask me before building. For small details not covered here, decide, and record the choice under "Decisions made".
+- Check the examples in section 4 against the code and tell me which pass.
+- Tell me plainly what you could not test.
+- Write original code. Other tools may be read for ideas, never copied.
+- When done, update: status, the stage checkboxes, "Decisions made", and the log.
+
+## 13. Log
+
+- 2026-12-24: Spec written after reading the README of Condenser by Ercan Serteli, whose idea this is. Nothing built. Next: the owner's agreement, then stage 1.
