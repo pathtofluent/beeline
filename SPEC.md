@@ -1,6 +1,6 @@
 ---
 project: Beeline
-status: building
+status: testing
 owner: PathToFluent
 type: Local browser app (Python)
 created: 2026-12-24
@@ -51,10 +51,12 @@ Cutting
 20. If no line counts, no file is written and the row says "no speech found in the subtitles".
 
 The file
-21. One audio file per episode: AAC in an `.m4a` file at 128 kbps, with the channels of the source.
+21. One audio file per episode: AAC in an `.m4a` file at 128 kbps, in stereo. A mono source stays mono.
 22. The file is named after the video with `.m4a` in place of its extension: `Show Name_S01E02_Title.m4a`.
 23. Files are written to an output folder. Unless I choose another, it is a folder named `Beeline` beside the videos.
 24. An existing file of the same name is not replaced unless I tick **Condense again** for that row.
+24a. Each stretch is faded in and out over 8 ms, so a cut never clicks.
+24b. In One episode mode I can pick any subtitle file by hand with **Other…**, whatever it is called.
 25. The video and its subtitles are only read. Beeline never changes, moves or deletes them.
 
 Tags
@@ -154,6 +156,13 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 | An episode with a number but no season is titled `E07 Title` | Rule 26 gives `S01E02 Title`; this is the same without a season to show. |
 | A gap exactly as long as the smallest gap is cut, not merged | Rule 17 says "less than". |
 | `python3 beeline.py --check <subtitle file>` reads a subtitle file and says what would be kept, cutting nothing | Stage 1 has no page; this gives something to try, and stays useful for seeing why an episode came out short. |
+| Surround sound is mixed down to stereo (rule 21, changed 2026-12-24) | The first real episode had six channels. At 128 kbps that sounds poor, and a phone plays two. |
+| The audio is decoded once, cut in Python by sample, and encoded once | One ffmpeg command listing every stretch was refused on a real episode with 202 of them. This way is exact to the sample and took 9 seconds for a 49-minute episode. Settles the open question. |
+| The decoder pads or trims so the first sample stands at time 0 | A track that starts late or early would otherwise put every cut out by that much. |
+| Apple's AAC encoder (`aac_at`) where ffmpeg has it, ffmpeg's own otherwise | Better sound at the same bitrate on a Mac; still works elsewhere. |
+| A small picture stuck to the video file is not used as the cover | The one found was 350 pixels wide. A frame at 600 is sharper. |
+| The copy for Music is finished in a staging folder beside the settings file, then moved in whole | Music must never pick up half a file. |
+| The page answers only to this machine: `localhost`, and no other site's requests | It can list folders and write files, so nothing else should be able to ask it to. |
 | AGPL-3.0 or later, public repository | The owner's choice, 2026-12-24, as for the other tools. |
 
 ## 9. Open questions
@@ -161,12 +170,12 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 - [ ] Me: is Sync Library on in Music? It needs an Apple Music or iTunes Match subscription. With it, files reach the phone by themselves; without it, they go by Finder sync. It changes only the README's last step.
 - [x] Me: do any shows keep their seasons in sub-folders? No. Rule 1 stands.
 - [x] Me: do I want cover art? Yes. Rules 31a and 31b.
-- [ ] Claude: whether one ffmpeg pass can cut several hundred spans quickly on a long episode, or whether it must be done in batches. To be settled in stage 2.
+- [x] Claude: whether one ffmpeg pass can cut several hundred spans. It cannot; see Decisions made.
 
 ## 10. Build stages
 
 - [x] **Stage 1:** the logic with tests and no page: reading subtitles, choosing which lines count, making and merging spans, names and tags from file names. Examples 1 to 15 and 19 as tests.
-- [ ] **Stage 2:** one episode from the page: pick a video, condense, tagged file with its cover picture written, Add to Apple Music. The first thing to try on a real episode.
+- [x] **Stage 2:** one episode from the page: pick a video, condense, tagged file with its cover picture written, Add to Apple Music. The first thing to try on a real episode.
 - [ ] **Stage 3:** whole folder: the list, pairing, the record, progress, failures listed at the end. Examples 16 to 18.
 - [ ] **Later:** telling Logbook the minutes.
 
@@ -177,6 +186,7 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 - In Music, the file sits under the show's name with the right episode number, a cover picture, the genre `Beeline` and the language as its grouping.
 - A smart playlist with the rules "Genre is Beeline" and "Grouping is Spanish" lists it without being touched.
 - Run the same folder twice. The second time, everything is unticked and marked "done".
+- Stage 2, 2026-12-24: 96 tests pass. Two real French episodes were condensed, one from Python and one from the page in a browser: 49 minutes to 24 and 54 to 23, about 9 seconds each. The file's tags and cover picture were read back and are right. The audio was compared with the source at five cuts and lines up to the sample. A made-up clip whose audio starts 1.5 s late decodes with 1.5 s of silence in front, as it should. Not tested: Apple Music itself, since the trial pointed Add to Apple Music at an empty folder, not the real one; listening by ear; a Spanish episode; subtitles inside a video; a video with several audio tracks; a `cover.jpg` in the folder; a mono source.
 - Stage 1, 2026-12-24: 56 tests pass. Examples 1 to 15 and 19 are tests and pass. `--check` was run on three real French subtitle files and gave sensible lines, lengths and tags. Not tested: anything with audio, since nothing cuts audio yet; `.vtt` and `.ass` files other than the ones written for the tests; Spanish files.
 
 ## 12. Instructions for Claude
@@ -191,6 +201,7 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 
 ## 13. Log
 
+- 2026-12-24: Stage 2 built, 0.2.0: the page, one episode, tagged `.m4a` with a cover picture, Add to Apple Music. Rule 21 changed to stereo; rules 24a and 24b added. Next: the owner tries a real episode into Apple Music, then stage 3.
 - 2026-12-24: Stage 1 built: the logic and 56 tests, no page. A dry run on real files found two faults, both fixed: tags went wrong when given a full path, and a colon saved as an underscore came through in the show's name. Rule 2a added for a Mac's `._` files. Next: stage 2, one episode from the page.
 - 2026-12-24: The owner answered the open questions: no sub-folders, cover art wanted, sync by itself preferred. Added the Grouping tag for the language (30a) and cover art (31a, 31b). Next: stage 1.
 - 2026-12-24: Spec written after reading the README of Condenser by Ercan Serteli, whose idea this is. Nothing built. Next: the owner's agreement, then stage 1.
