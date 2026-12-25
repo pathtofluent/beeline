@@ -6,7 +6,7 @@ A 50-minute episode usually comes out at 20 to 30 minutes: the silences, the mus
 
 Part of the [PathToFluent](https://github.com/pathtofluent) tools. It works on its own.
 
-## What it does today (0.3.1)
+## What it does today (0.4.0)
 
 - Condenses **one episode** or **a whole folder** from a page in your browser.
 - Remembers what it has done: a second visit to a folder shows which episodes are finished, and leaves them unticked.
@@ -33,7 +33,7 @@ Nothing else. Beeline is one file and uses only what comes with Python.
 python3 beeline.py
 ```
 
-A page opens at `http://localhost:8779`. Stop it with Ctrl-C.
+A page opens at `http://localhost:8779`. Stop it with **Quit** on the page, or Ctrl-C.
 
 - **One episode:** choose a video, check what it found, press **Condense**.
 - **Whole folder:** choose a show's folder, check the list, untick anything you do not want, press **Condense**. Only the folder itself is read, not folders inside it. If one episode fails, the rest carry on and the failures are listed at the end.

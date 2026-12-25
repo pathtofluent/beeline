@@ -1,6 +1,8 @@
 # Changelog
 
 ## Known gaps
+- Quit closing the tab has been tried in one Chromium browser, not in Chrome itself. A browser refuses when the tab has been used to visit other pages first; the "has stopped" message then stays.
+- Quitting while Beeline is condensing loses the episode it is on and may leave a `.part` file beside the output. That has not been tried.
 - Add to Apple Music has been tried only against an empty folder standing in for Music's own. It has not yet put a file into a real Music library.
 - Nobody has listened to a condensed file yet. The cuts were checked by measurement, not by ear.
 - Whole folder mode was tried on a trial folder of four French episodes, not on a whole season on the drive itself.
@@ -13,7 +15,12 @@
 - Subtitles that drift out of time through an episode cannot be corrected; the shift moves every line by one amount.
 - The page is not built for a phone.
 
-## 0.3.1 - 2026-12-25 (not released)
+## 0.4.0 - 2026-12-25 (not released)
+Added
+- **Quit.** A button on the page stops Beeline and closes the tab. Until now it could only be stopped with Ctrl-C in Terminal. If Beeline is condensing, it says so before it quits.
+- 6 more tests, 113 in all.
+
+## 0.3.1 - 2026-12-25
 Changed
 - The page, its tab and the line printed at start-up now say "PathToFluent Beeline", as Trailblazer and Logbook say theirs.
 

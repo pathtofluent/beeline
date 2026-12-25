@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 DEFAULT_PADDING_MS = 500
 DEFAULT_MIN_GAP_MS = 300
@@ -1184,6 +1184,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, {"error": "That request could not be read."})
         url = urlparse(self.path)
+        if url.path == "/api/quit":
+            self._send(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
         try:
             settings = clean_settings(dict(load_settings(self.settings_path),
                                            **(req.get("settings") or {})))
@@ -1228,6 +1232,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system
 main{max-width:820px;margin:0 auto;padding:24px 16px 60px}
 h1{font-size:24px;margin:0}
 header{display:flex;align-items:baseline;gap:10px;margin-bottom:4px}
+#ver{flex:1}
 header span,.mute{color:var(--mute)}
 .lead{color:var(--mute);margin:0 0 14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
@@ -1274,7 +1279,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .df{padding:10px 14px;display:flex;justify-content:flex-end;gap:8px}
 [hidden]{display:none!important}
 </style></head><body><main>
-<header><h1>PathToFluent Beeline</h1><span id="ver"></span></header>
+<header><h1>PathToFluent Beeline</h1><span id="ver"></span><button id="quit">Quit</button></header>
 <p class="lead">Episodes you have watched, cut down to the talking, for Apple Music.</p>
 <div class="card bad" id="noff" hidden>ffmpeg was not found, so Beeline cannot cut audio. Install it, for example with <b>brew install ffmpeg</b>, then start Beeline again.</div>
 
@@ -1354,6 +1359,12 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
 const cap=s=>s?s.charAt(0).toUpperCase()+s.slice(1):"";
 const mins=ms=>Math.max(1,Math.round(ms/60000))+" min";
 const long=ms=>{const m=Math.max(1,Math.round(ms/60000));return m<60?m+" min":Math.floor(m/60)+" h "+(m%60)+" min";};
+$("quit").onclick=async()=>{
+  if(!confirm(busy?"Beeline is condensing. Quit now and the episode it is on is lost; finished ones are kept.\n\nQuit Beeline?":"Quit Beeline?"))return;
+  await api("/api/quit",{x:1}).catch(()=>{});
+  const p=document.createElement("p");p.textContent="Beeline has stopped. You can close this tab.";p.style.padding="40px";
+  document.body.replaceChildren(p);window.close();
+};
 async function api(path,body){
   const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
   const j=await r.json();if(!r.ok)throw new Error(j.error||"Something went wrong.");return j;
@@ -1586,9 +1597,10 @@ def serve(port, settings_path=None, open_browser=True):
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopped.")
+        pass
     finally:
         server.server_close()
+    print("\nStopped.")
     return 0
 
 

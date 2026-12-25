@@ -172,6 +172,7 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 | Episodes are listed by season and episode; files with no number come last | The order they will play in. |
 | The folder chooser shows a folder's videos greyed out | So it is plain which folder is the show's before pressing Use this folder. |
 | AGPL-3.0 or later, public repository | The owner's choice, 2026-12-24, as for the other tools. |
+| A Quit button on the page stops Beeline and closes the tab; while condensing it warns first | The owner asked for a way to quit on 2026-12-24, and on 2026-12-25 for quitting to close the tab. |
 | The page and its tab are headed "PathToFluent Beeline" | The owner's wish, 2026-12-25: every tool's page names itself the same way. |
 
 ## 9. Open questions
@@ -211,6 +212,7 @@ Padding 500 ms and smallest gap 300 ms unless stated.
 
 ## 13. Log
 
+- 2026-12-25: 0.4.0: a Quit button that stops Beeline and closes the tab. 113 tests. Next: unchanged.
 - 2026-12-25: 0.3.1: the page is headed "PathToFluent Beeline", to match the other tools. Nothing else changed.
 - 2026-12-24: Stage 3 built, 0.3.0: Whole folder mode, the record, progress, failures listed. Rules 37a and 37b added. All three stages are done. Next: the owner runs a real season into Apple Music.
 - 2026-12-24: Stage 2 built, 0.2.0: the page, one episode, tagged `.m4a` with a cover picture, Add to Apple Music. Rule 21 changed to stereo; rules 24a and 24b added. Next: the owner tries a real episode into Apple Music, then stage 3.
