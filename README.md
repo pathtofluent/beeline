@@ -6,7 +6,7 @@ A 50-minute episode usually comes out at 20 to 30 minutes: the silences, the mus
 
 Part of the [PathToFluent](https://github.com/pathtofluent) tools. It works on its own.
 
-## What it does today (0.3.0)
+## What it does today (0.3.1)
 
 - Condenses **one episode** or **a whole folder** from a page in your browser.
 - Remembers what it has done: a second visit to a folder shows which episodes are finished, and leaves them unticked.

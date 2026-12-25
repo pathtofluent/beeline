@@ -13,7 +13,11 @@
 - Subtitles that drift out of time through an episode cannot be corrected; the shift moves every line by one amount.
 - The page is not built for a phone.
 
-## 0.3.0 - 2026-12-24 (not released)
+## 0.3.1 - 2026-12-25 (not released)
+Changed
+- The page, its tab and the line printed at start-up now say "PathToFluent Beeline", as Trailblazer and Logbook say theirs.
+
+## 0.3.0 - 2026-12-24
 Added
 - **Whole folder.** Choose a show's folder and Beeline lists every episode in order with its length before and after. Episodes already done and episodes with no subtitles start unticked. One press condenses everything ticked, with a progress bar.
 - **The record.** Each condensed episode is written to `beeline_done.json` in the video folder, so a second visit shows what is done and when. Ticking a done episode condenses it again.

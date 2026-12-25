@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 DEFAULT_PADDING_MS = 500
 DEFAULT_MIN_GAP_MS = 300
@@ -1219,7 +1219,7 @@ class Handler(BaseHTTPRequestHandler):
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Beeline</title>
+<title>PathToFluent Beeline</title>
 <style>
 :root{--bg:#f4f4f1;--card:#fff;--ink:#1d1d1f;--mute:#6b6b70;--line:#e2e2dd;--acc:#2f6f5e;--acc2:#e7f1ee;--bad:#b3261e}
 @media(prefers-color-scheme:dark){:root{--bg:#161617;--card:#212123;--ink:#ececec;--mute:#9a9aa0;--line:#333336;--acc:#6fc3ab;--acc2:#23332f;--bad:#ff8a80}}
@@ -1274,7 +1274,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .df{padding:10px 14px;display:flex;justify-content:flex-end;gap:8px}
 [hidden]{display:none!important}
 </style></head><body><main>
-<header><h1>Beeline</h1><span id="ver"></span></header>
+<header><h1>PathToFluent Beeline</h1><span id="ver"></span></header>
 <p class="lead">Episodes you have watched, cut down to the talking, for Apple Music.</p>
 <div class="card bad" id="noff" hidden>ffmpeg was not found, so Beeline cannot cut audio. Install it, for example with <b>brew install ffmpeg</b>, then start Beeline again.</div>
 
@@ -1580,7 +1580,7 @@ def serve(port, settings_path=None, open_browser=True):
     Handler.settings_path = settings_path
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = "http://localhost:%d" % port
-    print("Beeline %s is at %s  (Ctrl-C to stop)" % (__version__, url))
+    print("PathToFluent Beeline %s is at %s  (Ctrl-C to stop)" % (__version__, url))
     if open_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:
